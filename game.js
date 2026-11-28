@@ -27,6 +27,7 @@ let mode = "computer";
 let selected = null;
 let legalFromSelected = [];
 let thinking = false;
+let dragOrigin = null;
 let game = freshGame();
 let undoStack = [];
 
@@ -273,15 +274,38 @@ function queueComputerMove() {
 }
 
 function onSquare(r, c) {
-  if (thinking || game.outcome || (mode === "computer" && game.turn === "b")) return;
+  if (thinking || game.outcome) return;
+  if (mode === "computer" && game.turn === "b") { flash("ORACLE PLAYS BLACK — PLEASE WAIT"); return; }
   const target = game.board[r][c];
   const matchingMove = legalFromSelected.find(m => m.tr === r && m.tc === c);
   if (matchingMove) { makeMove(matchingMove); return; }
   if (target?.color === game.turn) {
     selected = { r, c };
     legalFromSelected = legalMoves(game).filter(m => m.fr === r && m.fc === c);
-  } else { selected = null; legalFromSelected = []; }
+  } else {
+    selected = null; legalFromSelected = [];
+    flash("SELECT ONE OF YOUR PIECES FIRST");
+  }
   render();
+}
+
+function beginDrag(event, r, c) {
+  const p = game.board[r][c];
+  if (thinking || game.outcome || !p || p.color !== game.turn || (mode === "computer" && game.turn === "b")) { event.preventDefault(); return; }
+  dragOrigin = { r, c };
+  selected = { r, c };
+  legalFromSelected = legalMoves(game).filter(m => m.fr === r && m.fc === c);
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", `${r},${c}`);
+  render();
+}
+
+function finishDrag(event, r, c) {
+  event.preventDefault();
+  const matchingMove = dragOrigin && legalFromSelected.find(m => m.tr === r && m.tc === c);
+  dragOrigin = null;
+  if (matchingMove) makeMove(matchingMove);
+  else { selected = null; legalFromSelected = []; render(); }
 }
 
 function render() {
@@ -293,13 +317,19 @@ function render() {
     button.className = `square ${(r + c) % 2 ? "dark" : "light"}`;
     button.setAttribute("role", "gridcell");
     button.setAttribute("aria-label", `${squareName(r,c)}${p ? `, ${p.color === "w" ? "white" : "black"} ${p.type}` : ", empty"}`);
+    button.draggable = Boolean(p && p.color === game.turn && !thinking && !game.outcome && !(mode === "computer" && game.turn === "b"));
     if (selected?.r === r && selected?.c === c) button.classList.add("selected");
     if (game.last && ((game.last.fr === r && game.last.fc === c) || (game.last.tr === r && game.last.tc === c))) button.classList.add("last");
     const legal = legalFromSelected.find(m => m.tr === r && m.tc === c);
     if (legal) { button.classList.add("legal"); if (p || legal.enPassant) button.classList.add("capture"); }
     if (p?.type === "k" && p.color === game.turn && checked) button.classList.add("in-check");
     if (p) { const span = document.createElement("span"); span.className = `piece ${p.color === "w" ? "white" : "black"}`; span.textContent = glyph[p.color][p.type]; button.append(span); }
-    button.addEventListener("click", () => onSquare(r, c)); boardEl.append(button);
+    button.addEventListener("click", () => onSquare(r, c));
+    button.addEventListener("dragstart", event => beginDrag(event, r, c));
+    button.addEventListener("dragover", event => event.preventDefault());
+    button.addEventListener("drop", event => finishDrag(event, r, c));
+    button.addEventListener("dragend", () => { dragOrigin = null; });
+    boardEl.append(button);
   }
   const isWhite = game.turn === "w";
   const name = mode === "computer" && !isWhite ? "ORACLE" : (isWhite ? "WHITE" : "BLACK");
@@ -373,4 +403,5 @@ function makeStarfield() {
 }
 makeStarfield();
 render();
+window.setTimeout(() => flash("YOUR MOVE — SELECT OR DRAG A WHITE PIECE"), 350);
 
